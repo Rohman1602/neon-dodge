@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Neon Dodge — a tiny arcade game</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #050514; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font-family: "Segoe UI", system-ui, sans-serif; }
+  #wrap { position: relative; width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  #hint { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center;
+          color: rgba(160, 200, 255, .55); font-size: 12px; letter-spacing: .12em;
+          pointer-events: none; user-select: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="hint">← → / A D / MOUSE / TOUCH TO MOVE &nbsp;·&nbsp; SPACE TO START &nbsp;·&nbsp; R TO RESTART</div>
+</div>
+<script>
+"use strict";
+/* Neon Dodge — catch stars, dodge meteors. No libraries, no network. */
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+const W = 960, H = 540;
+
+const G = {
+  state: 'menu',           // menu | playing | over
+  score: 0, best: 0, combo: 0, bestCombo: 0,
+  lives: 3, level: 1, time: 0,
+  px: W / 2, ptx: W / 2,   // player x + target x
+  shake: 0, flash: 0, invuln: 0,
+  spawnT: 0, entities: [], parts: [], stars: [],
+  keys: {},
+};
+try { G.best = Number(localStorage.getItem('neon-dodge-best') || 0) || 0; } catch (e) { G.best = 0; }
+
+/* background starfield */
+for (let i = 0; i < 90; i++) G.stars.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.8 + .4, v: Math.random() * 14 + 4, tw: Math.random() * 6.28 });
+
+function levelSpeed() { return 1 + (G.level - 1) * 0.14; }
+function spawnInterval() { return Math.max(0.28, 0.78 - (G.level - 1) * 0.07); }
+
+function spawn() {
+  const meteor = Math.random() < 0.34;
+  const r = meteor ? 13 + Math.random() * 9 : 10 + Math.random() * 5;
+  G.entities.push({
+    kind: meteor ? 'meteor' : 'star',
+    x: 30 + Math.random() * (W - 60),
+    y: -30,
+    vy: (meteor ? 170 : 120) * levelSpeed() * (0.85 + Math.random() * 0.4),
+    vx: (Math.random() - 0.5) * 40,
+    r, rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 3,
+  });
+}
+
+function burst(x, y, color, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283, s = (0.3 + Math.random() * 0.7) * speed;
+    G.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.45 + Math.random() * 0.35, max: 0.8, color, r: 2 + Math.random() * 3 });
+  }
+}
+
+function startGame() {
+  G.state = 'playing'; G.score = 0; G.combo = 0; G.bestCombo = 0;
+  G.lives = 3; G.level = 1; G.time = 0; G.entities = []; G.parts = [];
+  G.px = W / 2; G.ptx = W / 2; G.invuln = 0; G.spawnT = 0.4;
+}
+
+function gameOver() {
+  G.state = 'over';
+  if (G.score > G.best) {
+    G.best = G.score;
+    try { localStorage.setItem('neon-dodge-best', String(G.best)); } catch (e) {}
+  }
+  burst(G.px, H - 70, '#ff4d6d', 60, 320);
+  G.shake = 14;
+}
+
+function hitMeteor(m) {
+  G.lives--; G.combo = 0; G.shake = 12; G.flash = 0.35; G.invuln = 1.2;
+  burst(m.x, m.y, '#ff4d6d', 26, 260);
+  if (G.lives <= 0) gameOver();
+}
+
+function catchStar(s) {
+  G.combo++;
+  if (G.combo > G.bestCombo) G.bestCombo = G.combo;
+  const mult = G.combo >= 5 ? 2 : 1;
+  G.score += 10 * mult;
+  const nl = 1 + Math.floor(G.score / 150);
+  if (nl > G.level) { G.level = nl; burst(G.px, H - 70, '#7df9ff', 20, 180); }
+  burst(s.x, s.y, '#ffd166', 14, 160);
+}
+
+function update(dt) {
+  G.time += dt;
+  if (G.flash > 0) G.flash -= dt;
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 30);
+  if (G.invuln > 0) G.invuln -= dt;
+
+  /* player movement: keys ease toward target, pointer sets target directly */
+  const kSpeed = 620;
+  if (G.keys['ArrowLeft'] || G.keys['KeyA']) G.ptx -= kSpeed * dt;
+  if (G.keys['ArrowRight'] || G.keys['KeyD']) G.ptx += kSpeed * dt;
+  G.ptx = Math.max(34, Math.min(W - 34, G.ptx));
+  G.px += (G.ptx - G.px) * Math.min(1, dt * 18);
+
+  /* spawn + move entities */
+  G.spawnT -= dt;
+  if (G.spawnT <= 0) { spawn(); G.spawnT = spawnInterval() * (0.8 + Math.random() * 0.4); }
+  const py = H - 62;
+  for (let i = G.entities.length - 1; i >= 0; i--) {
+    const e = G.entities[i];
+    e.y += e.vy * dt; e.x += e.vx * dt; e.rot += e.vr * dt;
+    if (e.y > H + 40) {
+      if (e.kind === 'star') G.combo = 0;   // a missed star breaks the combo
+      G.entities.splice(i, 1); continue;
+    }
+    const dx = e.x - G.px, dy = e.y - py;
+    if (dx * dx + dy * dy < (e.r + 26) * (e.r + 26) * 0.72) {
+      if (e.kind === 'star') catchStar(e);
+      else if (G.invuln <= 0) hitMeteor(e);
+      else continue;                          // invulnerable: meteor passes through
+      G.entities.splice(i, 1);
+    }
+  }
+  /* particles */
+  for (let i = G.parts.length - 1; i >= 0; i--) {
+    const p = G.parts[i];
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt; p.life -= dt;
+    if (p.life <= 0) G.parts.splice(i, 1);
+  }
+  /* background stars */
+  for (const s of G.stars) { s.y += s.v * dt; if (s.y > H) { s.y = -4; s.x = Math.random() * W; } }
+}
+
+function drawStar(x, y, r, rot, color) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = i * Math.PI / 5 - Math.PI / 2, rad = i % 2 === 0 ? r : r * 0.45;
+    ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(ang) * rad, Math.sin(ang) * rad);
+  }
+  ctx.closePath();
+  ctx.shadowColor = color; ctx.shadowBlur = 16;
+  ctx.fillStyle = color; ctx.fill();
+  ctx.restore();
+}
+
+function drawRock(x, y, r, rot) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 7; i++) {
+    const ang = i / 7 * 6.283, rad = r * (0.82 + ((i * 37) % 10) / 40);
+    ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(ang) * rad, Math.sin(ang) * rad);
+  }
+  ctx.closePath();
+  ctx.shadowColor = '#ff4d6d'; ctx.shadowBlur = 14;
+  ctx.fillStyle = '#a4133c'; ctx.fill();
+  ctx.shadowBlur = 0; ctx.strokeStyle = '#ff758f'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ff8fa3';
+  ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.25, r * 0.22, 0, 6.283); ctx.fill();
+  ctx.beginPath(); ctx.arc(r * 0.35, r * 0.3, r * 0.16, 0, 6.283); ctx.fill();
+  ctx.restore();
+}
+
+function drawShip(x, y, blink) {
+  ctx.save(); ctx.translate(x, y);
+  if (blink && Math.floor(G.time * 14) % 2 === 0) ctx.globalAlpha = 0.35;
+  ctx.shadowColor = '#4cc9f0'; ctx.shadowBlur = 22;
+  /* flame */
+  ctx.fillStyle = '#ffb703';
+  ctx.beginPath(); ctx.moveTo(-9, 16); ctx.lineTo(0, 30 + Math.random() * 10); ctx.lineTo(9, 16); ctx.closePath(); ctx.fill();
+  /* hull */
+  const grad = ctx.createLinearGradient(0, -22, 0, 18);
+  grad.addColorStop(0, '#b8f3ff'); grad.addColorStop(0.5, '#4cc9f0'); grad.addColorStop(1, '#4361ee');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(20, 14); ctx.lineTo(8, 10); ctx.lineTo(-8, 10); ctx.lineTo(-20, 14); ctx.closePath(); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(0, -6, 5, 0, 6.283); ctx.fill();
+  ctx.restore();
+}
+
+function text(str, x, y, size, color, align, weight, glow, glowColor) {
+  ctx.save();
+  ctx.font = (weight || 700) + ' ' + size + 'px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  if (glow) { ctx.shadowColor = glowColor || color; ctx.shadowBlur = glow; }
+  ctx.fillStyle = color; ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+function drawHUD() {
+  text('SCORE  ' + G.score, 20, 30, 26, '#ffffff', 'left', 800, 12, '#4cc9f0');
+  text('BEST  ' + G.best, W - 20, 30, 20, '#9fb7ff', 'right', 700);
+  text('LEVEL ' + G.level, W / 2, 30, 20, '#ffd166', 'center', 800, 10, '#ffd166');
+  if (G.combo >= 2) text('COMBO x' + (G.combo >= 5 ? 2 : 1) + '  ·  ' + G.combo + ' IN A ROW', W / 2, 58, 16, '#7df9ff', 'center', 700, 8, '#7df9ff');
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.font = '22px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#ff4d6d'; ctx.shadowBlur = i < G.lives ? 10 : 0;
+    ctx.fillStyle = i < G.lives ? '#ff4d6d' : 'rgba(255,77,109,.25)';
+    ctx.fillText('♥', 20 + i * 28, 62);
+    ctx.restore();
+  }
+}
+
+function drawMenu() {
+  text('NEON DODGE', W / 2, 150, 72, '#e0f7ff', 'center', 900, 26, '#4cc9f0');
+  text('CATCH THE STARS  ·  DODGE THE METEORS', W / 2, 205, 22, '#ffd166', 'center', 700, 10, '#ffd166');
+  text('★  +10 points   ·   5 in a row = double points', W / 2, 265, 19, '#ffffff', 'center', 600);
+  text('☄  a meteor costs 1 life  ·  you have 3', W / 2, 295, 19, '#ff8fa3', 'center', 600);
+  text('Every 150 points the sky gets faster', W / 2, 325, 19, '#9fb7ff', 'center', 600);
+  const pulse = 0.6 + 0.4 * Math.sin(G.time * 4);
+  ctx.save(); ctx.globalAlpha = pulse;
+  text('PRESS SPACE OR CLICK TO START', W / 2, 410, 26, '#7df9ff', 'center', 800, 14, '#7df9ff');
+  ctx.restore();
+  text('← →  or  A / D  or  mouse / touch', W / 2, 455, 17, 'rgba(160,200,255,.7)', 'center', 600);
+  if (G.best > 0) text('BEST SCORE: ' + G.best, W / 2, 495, 18, '#ffd166', 'center', 700);
+}
+
+function drawOver() {
+  ctx.save(); ctx.fillStyle = 'rgba(5,5,20,.55)'; ctx.fillRect(0, 0, W, H); ctx.restore();
+  text('GAME OVER', W / 2, 170, 64, '#ff4d6d', 'center', 900, 24, '#ff4d6d');
+  text('SCORE  ' + G.score, W / 2, 250, 34, '#ffffff', 'center', 800, 12, '#4cc9f0');
+  text('BEST  ' + G.best + (G.score >= G.best && G.score > 0 ? '   ★ NEW BEST!' : ''), W / 2, 295, 22, '#ffd166', 'center', 700, 10, '#ffd166');
+  text('BEST COMBO  ' + G.bestCombo + '   ·   LEVEL ' + G.level, W / 2, 330, 19, '#9fb7ff', 'center', 600);
+  const pulse = 0.6 + 0.4 * Math.sin(G.time * 4);
+  ctx.save(); ctx.globalAlpha = pulse;
+  text('PRESS R OR CLICK TO PLAY AGAIN', W / 2, 410, 24, '#7df9ff', 'center', 800, 14, '#7df9ff');
+  ctx.restore();
+}
+
+function draw() {
+  ctx.save();
+  if (G.shake > 0) ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake);
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#070724'); bg.addColorStop(0.6, '#0b1035'); bg.addColorStop(1, '#160b33');
+  ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, H + 40);
+  /* starfield */
+  for (const s of G.stars) {
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(G.time * 1.5 + s.tw));
+    ctx.fillStyle = '#cfe6ff';
+    ctx.fillRect(s.x, s.y, s.s, s.s);
+  }
+  ctx.globalAlpha = 1;
+  /* entities */
+  for (const e of G.entities) {
+    if (e.kind === 'star') drawStar(e.x, e.y, e.r, e.rot, '#ffd166');
+    else drawRock(e.x, e.y, e.r, e.rot);
+  }
+  /* particles */
+  for (const p of G.parts) {
+    ctx.globalAlpha = Math.max(0, p.life / p.max);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (G.state !== 'menu') drawShip(G.px, H - 62, G.state === 'playing' && G.invuln > 0);
+  if (G.state === 'playing' || G.state === 'over') drawHUD();
+  if (G.state === 'menu') drawMenu();
+  if (G.state === 'over') drawOver();
+  if (G.flash > 0) { ctx.fillStyle = 'rgba(255,40,70,' + (G.flash * 0.55) + ')'; ctx.fillRect(-20, -20, W + 40, H + 40); }
+  ctx.restore();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (G.state === 'playing') update(dt);
+  else { G.time += dt; for (const s of G.stars) { s.y += s.v * dt; if (s.y > H) { s.y = -4; s.x = Math.random() * W; } } }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+function toGameX(clientX) {
+  const r = cv.getBoundingClientRect();
+  return (clientX - r.left) / r.width * W;
+}
+
+addEventListener('keydown', (e) => {
+  if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  G.keys[e.code] = true;
+  if (e.code === 'Space' || e.code === 'Enter') {
+    if (G.state === 'menu' || G.state === 'over') startGame();
+  }
+  if (e.code === 'KeyR' && G.state !== 'menu') startGame();
+});
+addEventListener('keyup', (e) => { G.keys[e.code] = false; });
+cv.addEventListener('pointermove', (e) => { G.ptx = Math.max(34, Math.min(W - 34, toGameX(e.clientX))); });
+cv.addEventListener('pointerdown', (e) => {
+  G.ptx = Math.max(34, Math.min(W - 34, toGameX(e.clientX)));
+  if (G.state === 'menu' || G.state === 'over') startGame();
+});
+
+/* test hook (read-only state for automated checks) */
+window.__neon = G;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
