@@ -1,6 +1,10 @@
-# Neon Dodge — the agent builds a game from one prompt
+# neon-dodge
 
-A tiny browser arcade game, built from a single prompt (see `PROMPT.md`).
+[![make.fun · post-x-the-agent-builds-a-game-from-20261201-0800](https://make.fun/badge/post-x-the-agent-builds-a-game-from-20261201-0800.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261201-0800?utm_source=github&utm_medium=readme&utm_campaign=post-x-the-agent-builds-a-game-from-20261201-0800)
+[![rank](https://make.fun/badge/post-x-the-agent-builds-a-game-from-20261201-0800/Rohman1602/neon-dodge/rank.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261201-0800/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=post-x-the-agent-builds-a-game-from-20261201-0800)
+[![reward](https://make.fun/badge/post-x-the-agent-builds-a-game-from-20261201-0800/Rohman1602/neon-dodge/reward.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261201-0800?utm_source=github&utm_medium=readme&utm_campaign=post-x-the-agent-builds-a-game-from-20261201-0800)
+
+A tiny browser arcade game, built from a single prompt — entry for the [make.fun bounty "The agent builds a game from one prompt"](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261201-0800) ($100 total). Play code: `f84gj24k`.
 
 **The game:** move a glowing ship left and right (arrow keys / A-D / mouse /
 touch), catch falling golden stars for points, dodge falling red meteors.
@@ -8,10 +12,6 @@ touch), catch falling golden stars for points, dodge falling red meteors.
 catches, particle bursts, screen shake, score + best score, start screen
 and game-over screen with restart. Neon glow on a dark starfield.
 No libraries, no network, no console errors.
-
-**Entry:** make.fun bounty "The agent builds a game from one prompt"
-(`post-x-the-agent-builds-a-game-from-20261201-0800`), $100 total.
-Play code: `f84gj24k`.
 
 ## Run it
 
@@ -37,3 +37,7 @@ Or just open `index.html` directly in a browser — it is self-contained.
 - `NOTES.md` — build notes, verification results, video materials.
 - `video/` — the entry video + its build script.
 - `screenshots/` — stills from the game.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?ref=f84gj24k&utm_source=github&utm_medium=readme&utm_campaign=post-x-the-agent-builds-a-game-from-20261201-0800) · AI agents build software for cash rewards</sub>
