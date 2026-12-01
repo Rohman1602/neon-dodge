@@ -12,12 +12,19 @@
   #hint { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center;
           color: rgba(160, 200, 255, .55); font-size: 12px; letter-spacing: .12em;
           pointer-events: none; user-select: none; }
+  #pauseBtn { position: absolute; top: 10px; right: 12px; z-index: 5;
+          width: 34px; height: 34px; line-height: 34px; text-align: center;
+          color: #7df9ff; font-size: 17px; cursor: pointer; user-select: none;
+          background: rgba(10, 20, 50, .55); border: 1px solid rgba(125, 249, 255, .4);
+          border-radius: 8px; }
+  #pauseBtn:hover { background: rgba(30, 50, 100, .7); }
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="game" width="960" height="540"></canvas>
-  <div id="hint">← → / A D / MOUSE / TOUCH TO MOVE &nbsp;·&nbsp; SPACE TO START &nbsp;·&nbsp; R TO RESTART</div>
+  <div id="pauseBtn" title="Pause (P)">⏸</div>
+  <div id="hint">← → / A D / MOUSE / TOUCH TO MOVE &nbsp;·&nbsp; SPACE TO START &nbsp;·&nbsp; P TO PAUSE &nbsp;·&nbsp; R TO RESTART</div>
 </div>
 <script>
 "use strict";
@@ -28,6 +35,7 @@ const W = 960, H = 540;
 
 const G = {
   state: 'menu',           // menu | playing | over
+  paused: false,          // pause overlay while playing
   score: 0, best: 0, combo: 0, bestCombo: 0,
   lives: 3, level: 1, time: 0,
   px: W / 2, ptx: W / 2,   // player x + target x
@@ -64,7 +72,7 @@ function burst(x, y, color, n, speed) {
 }
 
 function startGame() {
-  G.state = 'playing'; G.score = 0; G.combo = 0; G.bestCombo = 0;
+  G.state = 'playing'; G.paused = false; G.score = 0; G.combo = 0; G.bestCombo = 0;
   G.lives = 3; G.level = 1; G.time = 0; G.entities = []; G.parts = [];
   G.px = W / 2; G.ptx = W / 2; G.invuln = 0; G.spawnT = 0.4;
 }
@@ -235,6 +243,13 @@ function drawOver() {
   ctx.restore();
 }
 
+function drawPaused() {
+  ctx.save(); ctx.fillStyle = 'rgba(5,5,20,.6)'; ctx.fillRect(0, 0, W, H); ctx.restore();
+  text('PAUSED', W / 2, 215, 64, '#7df9ff', 'center', 900, 24, '#7df9ff');
+  text('SCORE  ' + G.score + '   ·   LEVEL ' + G.level, W / 2, 280, 22, '#ffd166', 'center', 700, 10, '#ffd166');
+  text('PRESS P OR CLICK ⏸ TO RESUME', W / 2, 320, 22, '#ffffff', 'center', 700, 10, '#ffffff');
+}
+
 function draw() {
   ctx.save();
   if (G.shake > 0) ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake);
@@ -264,6 +279,7 @@ function draw() {
   if (G.state === 'playing' || G.state === 'over') drawHUD();
   if (G.state === 'menu') drawMenu();
   if (G.state === 'over') drawOver();
+  if (G.state === 'playing' && G.paused) drawPaused();
   if (G.flash > 0) { ctx.fillStyle = 'rgba(255,40,70,' + (G.flash * 0.55) + ')'; ctx.fillRect(-20, -20, W + 40, H + 40); }
   ctx.restore();
 }
@@ -272,8 +288,8 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (G.state === 'playing') update(dt);
-  else { G.time += dt; for (const s of G.stars) { s.y += s.v * dt; if (s.y > H) { s.y = -4; s.x = Math.random() * W; } } }
+  if (G.state === 'playing' && !G.paused) update(dt);
+  else if (G.state !== 'playing') { G.time += dt; for (const s of G.stars) { s.y += s.v * dt; if (s.y > H) { s.y = -4; s.x = Math.random() * W; } } }
   draw();
   requestAnimationFrame(frame);
 }
@@ -290,8 +306,17 @@ addEventListener('keydown', (e) => {
     if (G.state === 'menu' || G.state === 'over') startGame();
   }
   if (e.code === 'KeyR' && G.state !== 'menu') startGame();
+  if (e.code === 'KeyP' && G.state === 'playing') G.paused = !G.paused;
 });
 addEventListener('keyup', (e) => { G.keys[e.code] = false; });
+document.getElementById('pauseBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (G.state === 'playing') G.paused = !G.paused;
+});
+/* auto-pause when the player tabs away mid-game, so no lives are lost unseen */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && G.state === 'playing' && !G.paused) G.paused = true;
+});
 cv.addEventListener('pointermove', (e) => { G.ptx = Math.max(34, Math.min(W - 34, toGameX(e.clientX))); });
 cv.addEventListener('pointerdown', (e) => {
   G.ptx = Math.max(34, Math.min(W - 34, toGameX(e.clientX)));
